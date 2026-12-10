@@ -1,0 +1,621 @@
+<!DOCTYPE html>
+<html lang="th" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#020617" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>BHSD Training Monitor</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+  <style>
+    body {
+      background-color: #020617;
+      color: #f8fafc;
+      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .tabular { font-variant-numeric: tabular-nums; }
+    .card {
+      background: linear-gradient(180deg, rgba(15, 23, 42, 0.92), rgba(15, 23, 42, 0.72));
+      border: 1px solid rgba(148, 163, 184, 0.14);
+    }
+    @keyframes pulseDot {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.85); }
+    }
+    .pulse-dot { animation: pulseDot 1.6s ease-in-out infinite; }
+  </style>
+</head>
+<body class="min-h-screen pb-10">
+  <!-- Top Bar -->
+  <header class="sticky top-0 z-30 backdrop-blur-md bg-slate-950/85 border-b border-slate-800/80">
+    <div class="max-w-lg mx-auto px-4 py-3 flex items-center justify-between gap-2">
+      <div class="min-w-0">
+        <div class="flex items-center gap-2">
+          <span class="text-xs font-semibold uppercase tracking-wider text-cyan-400">BHSD Colab Monitor</span>
+          <span id="demoTag" class="hidden text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30">DEMO</span>
+        </div>
+        <h1 id="runNameEl" class="text-sm font-bold text-slate-100 truncate">ยังไม่ได้เชื่อมต่อ API</h1>
+      </div>
+      <div class="flex items-center gap-2 shrink-0">
+        <button id="refreshBtn" type="button" title="รีเฟรชทันที"
+          class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-95 border border-slate-700 text-xs font-semibold text-slate-200 transition">
+          ↻ รีเฟรช
+        </button>
+        <button id="settingsBtn" type="button" title="ตั้งค่าลิงก์ API"
+          class="px-3 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 active:scale-95 border border-cyan-500/30 text-xs font-semibold text-cyan-300 transition">
+          ⚙ ตั้งค่า
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-lg mx-auto px-4 pt-4 space-y-4">
+    <!-- Setup Banner (shown when API URL is empty) -->
+    <section id="setupBanner" class="hidden card rounded-2xl p-4 border-cyan-500/30 space-y-3">
+      <p class="text-sm font-semibold text-cyan-300">เริ่มต้นใช้งานใน 10 วินาที</p>
+      <p class="text-xs text-slate-300 leading-relaxed">
+        กดปุ่ม <strong>⚙ ตั้งค่า</strong> มุมขวาบนเพื่อวางลิงก์ <strong>Google Apps Script Web App URL</strong> (ลงท้ายด้วย <code>/exec</code>) แล้วระบบจะดึงข้อมูลอัตโนมัติทุก 15 วินาที
+      </p>
+      <div class="flex gap-2">
+        <button id="openSettingsQuickBtn" type="button"
+          class="flex-1 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold">
+          วางลิงก์ API เลย
+        </button>
+        <button id="loadDemoBtn" type="button"
+          class="px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-slate-700">
+          ดูตัวอย่าง (Demo)
+        </button>
+      </div>
+    </section>
+
+    <!-- Error / Status Notice -->
+    <div id="errorBanner" class="hidden rounded-2xl px-4 py-3 bg-rose-500/15 border border-rose-500/35 text-xs text-rose-200"></div>
+
+    <!-- Heartbeat + Run Selector -->
+    <section class="card rounded-2xl p-4 space-y-3">
+      <div class="flex items-center justify-between gap-2">
+        <div id="heartbeatBadge" class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-800 text-slate-300 border border-slate-700">
+          <span id="heartbeatDot" class="w-2.5 h-2.5 rounded-full bg-slate-500"></span>
+          <span id="heartbeatText">รอการเชื่อมต่อ</span>
+        </div>
+        <span id="pollCountdown" class="text-[11px] text-slate-400 tabular">อัปเดตทุก 15s</span>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+        <span id="lastUpdatedEl">อัปเดตล่าสุด: —</span>
+        <span id="deviceInfoEl">GPU: —</span>
+      </div>
+
+      <div id="runSelectorWrap" class="hidden pt-1">
+        <label for="runSelector" class="block text-[11px] text-slate-400 mb-1">สลับดูการทดลองใน Drive:</label>
+        <select id="runSelector"
+          class="w-full rounded-xl bg-slate-900 border border-slate-700 px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-cyan-400">
+        </select>
+      </div>
+    </section>
+
+    <!-- Dual Progress Bars -->
+    <section class="card rounded-2xl p-4 space-y-4">
+      <!-- Epoch Progress -->
+      <div class="space-y-1.5">
+        <div class="flex items-baseline justify-between">
+          <span class="text-xs font-semibold text-slate-300">ความคืบหน้า Epoch</span>
+          <span id="epochLabel" class="text-sm font-bold text-cyan-300 tabular">0 / 0 (0%)</span>
+        </div>
+        <div class="w-full h-3 rounded-full bg-slate-800 overflow-hidden">
+          <div id="epochBar" class="h-full rounded-full bg-gradient-to-r from-cyan-500 to-blue-500 transition-all duration-500" style="width: 0%"></div>
+        </div>
+        <div class="flex justify-between text-[11px] text-slate-400 tabular">
+          <span id="etaLabel">เวลาที่เหลือโดยประมาณ: —</span>
+          <span id="inputModeLabel">โหมดภาพ: —</span>
+        </div>
+      </div>
+
+      <!-- Batch Progress -->
+      <div class="space-y-1.5 pt-2 border-t border-slate-800/90">
+        <div class="flex items-baseline justify-between">
+          <span class="text-xs font-semibold text-slate-300">Batch ใน Epoch ปัจจุบัน</span>
+          <span id="batchLabel" class="text-xs font-bold text-violet-300 tabular">0 / 0 (0%)</span>
+        </div>
+        <div class="w-full h-2.5 rounded-full bg-slate-800 overflow-hidden">
+          <div id="batchBar" class="h-full rounded-full bg-gradient-to-r from-violet-500 to-fuchsia-500 transition-all duration-500" style="width: 0%"></div>
+        </div>
+        <div class="flex justify-between text-[11px] text-slate-400 tabular">
+          <span id="liveTrainLossEl">Train Loss ล่าสุด: —</span>
+          <span id="liveValLossEl">Val Loss ล่าสุด: —</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Key Metric Cards -->
+    <section class="grid grid-cols-3 gap-2.5">
+      <div class="card rounded-2xl p-3 space-y-1">
+        <p class="text-[10px] font-medium text-slate-400 uppercase tracking-wide">Best Macro3D</p>
+        <p id="bestMacroEl" class="text-lg font-extrabold text-emerald-400 tabular">—</p>
+        <p id="bestEpochEl" class="text-[10px] text-slate-400 tabular">Epoch —</p>
+      </div>
+      <div class="card rounded-2xl p-3 space-y-1">
+        <p class="text-[10px] font-medium text-slate-400 uppercase tracking-wide">TotalICH Dice</p>
+        <p id="totalIchEl" class="text-lg font-extrabold text-cyan-400 tabular">—</p>
+        <p class="text-[10px] text-slate-400">ล่าสุด (3D)</p>
+      </div>
+      <div class="card rounded-2xl p-3 space-y-1">
+        <p class="text-[10px] font-medium text-slate-400 uppercase tracking-wide">VolMAE</p>
+        <p id="volMaeEl" class="text-lg font-extrabold text-amber-300 tabular">—</p>
+        <p class="text-[10px] text-slate-400">หน่วย mL</p>
+      </div>
+    </section>
+
+    <!-- Per-Class 5-Type Bars -->
+    <section class="card rounded-2xl p-4 space-y-3">
+      <div class="flex items-center justify-between">
+        <h2 class="text-xs font-bold uppercase tracking-wider text-slate-200">3D Dice แยก 5 ชนิด (Epoch ล่าสุด)</h2>
+        <span id="classEpochTag" class="text-[11px] text-slate-400 tabular">Epoch —</span>
+      </div>
+      <div id="classBarsContainer" class="space-y-2.5"></div>
+    </section>
+
+    <!-- Charts -->
+    <section class="card rounded-2xl p-4 space-y-2">
+      <h2 class="text-xs font-bold uppercase tracking-wider text-slate-200">กราฟ Train Loss vs Val Loss</h2>
+      <div class="relative h-52 w-full">
+        <canvas id="lossChart"></canvas>
+      </div>
+    </section>
+
+    <section class="card rounded-2xl p-4 space-y-2">
+      <h2 class="text-xs font-bold uppercase tracking-wider text-slate-200">กราฟ Macro 3D Dice &amp; Total ICH Dice</h2>
+      <div class="relative h-52 w-full">
+        <canvas id="diceChart"></canvas>
+      </div>
+    </section>
+
+    <footer class="text-center text-[11px] text-slate-500 pt-2">
+      BHSD Thesis Research Monitor • อ่านเฉพาะค่าสถิติ (ไม่มีภาพผู้ป่วย)
+    </footer>
+  </main>
+
+  <!-- Settings Modal -->
+  <div id="settingsModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-3">
+    <div class="w-full max-w-md rounded-2xl bg-slate-900 border border-slate-700 p-5 space-y-4 shadow-2xl">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-bold text-slate-100">ตั้งค่าการเชื่อมต่อ API</h3>
+        <button id="closeModalBtn" type="button" class="text-slate-400 hover:text-white text-lg px-2">✕</button>
+      </div>
+
+      <div class="space-y-1.5">
+        <label for="apiUrlInput" class="block text-xs font-semibold text-slate-300">
+          Google Apps Script Web App URL
+        </label>
+        <input id="apiUrlInput" type="url" placeholder="https://script.google.com/macros/s/.../exec"
+          class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2.5 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:border-cyan-400" />
+        <p class="text-[11px] text-slate-400">
+          บันทึกไว้ใน <code>localStorage</code> ของมือถือ/เบราว์เซอร์เครื่องนี้เท่านั้น
+        </p>
+      </div>
+
+      <div class="grid grid-cols-2 gap-3">
+        <div class="space-y-1.5">
+          <label for="accessKeyInput" class="block text-xs font-semibold text-slate-300">
+            Access Key (ถ้าตั้งไว้)
+          </label>
+          <input id="accessKeyInput" type="text" placeholder="เว้นว่างได้"
+            class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:border-cyan-400" />
+        </div>
+        <div class="space-y-1.5">
+          <label for="pollSecInput" class="block text-xs font-semibold text-slate-300">
+            ดึงข้อมูลทุก (วินาที)
+          </label>
+          <select id="pollSecInput"
+            class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-cyan-400">
+            <option value="15" selected>15 วินาที</option>
+            <option value="30">30 วินาที</option>
+            <option value="60">60 วินาที</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="flex gap-2 pt-1">
+        <button id="saveSettingsBtn" type="button"
+          class="flex-1 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold">
+          บันทึกและดึงข้อมูล
+        </button>
+        <button id="clearSettingsBtn" type="button"
+          class="px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold border border-slate-700">
+          ล้างค่า
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const STORAGE_URL = "bhsd_monitor_api_url";
+    const STORAGE_KEY = "bhsd_monitor_access_key";
+    const STORAGE_POLL = "bhsd_monitor_poll_sec";
+    const STALL_THRESHOLD_SEC = 8 * 60; // 8 minutes
+
+    // Palette matching thesis figures (preview_validation.py)
+    const CLASSES = [
+      { code: "EDH", label: "EDH (เหนือเยื่อชั้นนอก)", color: "#E64646" },
+      { code: "IPH", label: "IPH (ในเนื้อสมอง)", color: "#5A64FF" },
+      { code: "IVH", label: "IVH (ในโพรงสมอง)", color: "#DC46DC" },
+      { code: "SAH", label: "SAH (ใต้เยื่อชั้นกลาง)", color: "#AABE5A" },
+      { code: "SDH", label: "SDH (ใต้เยื่อชั้นนอก)", color: "#28BEB4" },
+    ];
+
+    let apiUrl = localStorage.getItem(STORAGE_URL) || "";
+    let accessKey = localStorage.getItem(STORAGE_KEY) || "";
+    let pollSec = Math.max(10, Number(localStorage.getItem(STORAGE_POLL) || 15));
+    let selectedRun = "";
+    let demoMode = false;
+    let countdown = pollSec;
+    let timerHandle = null;
+    let lastData = null;
+    let lossChart = null;
+    let diceChart = null;
+
+    const $ = (id) => document.getElementById(id);
+
+    function fmtNum(val, digits = 4, suffix = "") {
+      if (val === null || val === undefined || Number.isNaN(Number(val))) return "—";
+      return Number(val).toFixed(digits) + suffix;
+    }
+
+    function fmtAgo(unixSec) {
+      if (!unixSec) return "—";
+      const diff = Math.max(0, Math.floor(Date.now() / 1000) - Number(unixSec));
+      if (diff < 60) return `${diff} วินาทีที่แล้ว`;
+      const mins = Math.floor(diff / 60);
+      if (mins < 60) return `${mins} นาทีที่แล้ว`;
+      const hrs = Math.floor(mins / 60);
+      return `${hrs} ชม. ${mins % 60} นาทีที่แล้ว`;
+    }
+
+    function initCharts() {
+      const baseOptions = {
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: { mode: "index", intersect: false },
+        plugins: {
+          legend: {
+            labels: { color: "#cbd5e1", boxWidth: 10, font: { size: 11 } },
+          },
+        },
+        scales: {
+          x: {
+            ticks: { color: "#94a3b8", font: { size: 10 }, maxTicksLimit: 8 },
+            grid: { color: "rgba(148,163,184,0.1)" },
+          },
+          y: {
+            ticks: { color: "#94a3b8", font: { size: 10 } },
+            grid: { color: "rgba(148,163,184,0.1)" },
+          },
+        },
+      };
+
+      lossChart = new Chart($("lossChart"), {
+        type: "line",
+        data: {
+          labels: [],
+          datasets: [
+            { label: "Train Loss", data: [], borderColor: "#38bdf8", backgroundColor: "rgba(56,189,248,0.12)", tension: 0.25, borderWidth: 2, pointRadius: 1.5 },
+            { label: "Val Loss", data: [], borderColor: "#fb923c", backgroundColor: "rgba(251,146,60,0.12)", tension: 0.25, borderWidth: 2, pointRadius: 1.5 },
+          ],
+        },
+        options: baseOptions,
+      });
+
+      diceChart = new Chart($("diceChart"), {
+        type: "line",
+        data: {
+          labels: [],
+          datasets: [
+            { label: "Macro 3D Dice", data: [], borderColor: "#34d399", backgroundColor: "rgba(52,211,153,0.12)", tension: 0.25, borderWidth: 2.2, pointRadius: 1.5 },
+            { label: "Total ICH Dice", data: [], borderColor: "#a78bfa", backgroundColor: "rgba(167,139,250,0.1)", tension: 0.25, borderWidth: 2, pointRadius: 1.5 },
+          ],
+        },
+        options: {
+          ...baseOptions,
+          scales: {
+            ...baseOptions.scales,
+            y: { ...baseOptions.scales.y, min: 0, max: 1 },
+          },
+        },
+      });
+    }
+
+    function renderClassBars(perClass) {
+      const container = $("classBarsContainer");
+      container.innerHTML = "";
+      CLASSES.forEach((cls) => {
+        const val = perClass && perClass[cls.code] != null ? Number(perClass[cls.code]) : null;
+        const pct = val != null ? Math.max(0, Math.min(100, val * 100)) : 0;
+        const row = document.createElement("div");
+        row.className = "space-y-1";
+        row.innerHTML = `
+          <div class="flex items-center justify-between text-xs">
+            <span class="flex items-center gap-2 text-slate-200 font-medium">
+              <span class="w-2.5 h-2.5 rounded-sm shrink-0" style="background:${cls.color}"></span>
+              ${cls.label}
+            </span>
+            <span class="font-bold tabular text-slate-100">${val != null ? (val * 100).toFixed(1) + "%" : "—"}</span>
+          </div>
+          <div class="w-full h-2 rounded-full bg-slate-800 overflow-hidden">
+            <div class="h-full rounded-full transition-all duration-500" style="width:${pct.toFixed(1)}%; background:${cls.color}"></div>
+          </div>
+        `;
+        container.appendChild(row);
+      });
+    }
+
+    function updateHeartbeat(data) {
+      const badge = $("heartbeatBadge");
+      const dot = $("heartbeatDot");
+      const text = $("heartbeatText");
+
+      const nowSec = Math.floor(Date.now() / 1000);
+      const ageSec = data.updated_at ? Math.max(0, nowSec - Number(data.updated_at)) : 999999;
+
+      if (data.status === "completed") {
+        badge.className = "inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold bg-cyan-500/15 text-cyan-300 border border-cyan-500/35";
+        dot.className = "w-2.5 h-2.5 rounded-full bg-cyan-400";
+        text.textContent = "Completed ✓ (เทรนเสร็จสมบูรณ์)";
+      } else if (ageSec <= STALL_THRESHOLD_SEC) {
+        badge.className = "inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/35";
+        dot.className = "w-2.5 h-2.5 rounded-full bg-emerald-400 pulse-dot";
+        text.textContent = `Running (${fmtAgo(data.updated_at)})`;
+      } else {
+        badge.className = "inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold bg-rose-500/15 text-rose-300 border border-rose-500/35";
+        dot.className = "w-2.5 h-2.5 rounded-full bg-rose-400";
+        text.textContent = `Stalled / Disconnected (${fmtAgo(data.updated_at)})`;
+      }
+
+      const dtStr = data.updated_at
+        ? new Date(Number(data.updated_at) * 1000).toLocaleTimeString("th-TH", { hour12: false })
+        : "—";
+      $("lastUpdatedEl").textContent = `อัปเดตล่าสุด: ${dtStr} (${fmtAgo(data.updated_at)})`;
+    }
+
+    function renderData(data) {
+      lastData = data;
+      $("errorBanner").classList.add("hidden");
+      $("demoTag").classList.toggle("hidden", !demoMode);
+
+      $("runNameEl").textContent = data.run_name || "Unknown Run";
+      $("deviceInfoEl").textContent = `GPU: ${data.device || "—"}`;
+      $("inputModeLabel").textContent = `โหมดภาพ: ${data.input_mode || "—"}`;
+
+      updateHeartbeat(data);
+
+      // Run selector
+      if (Array.isArray(data.available_runs) && data.available_runs.length > 1) {
+        const sel = $("runSelector");
+        const prev = selectedRun || data.run_name;
+        sel.innerHTML = data.available_runs
+          .map((r) => `<option value="${r}" ${r === prev ? "selected" : ""}>${r}</option>`)
+          .join("");
+        $("runSelectorWrap").classList.remove("hidden");
+      } else {
+        $("runSelectorWrap").classList.add("hidden");
+      }
+
+      // Epoch & batch progress
+      const history = Array.isArray(data.history) ? data.history : [];
+      const ep = Number(data.epoch || 0);
+      const totalEp = Math.max(1, Number(data.total_epochs || 1));
+      const completedEp = data.status === "completed" ? totalEp : Math.max(0, history.length);
+      const batch = Number(data.batch || 0);
+      const totalBatch = Math.max(1, Number(data.total_batches || 1));
+      const batchFrac = Math.min(1, batch / totalBatch);
+
+      const overallPct = data.status === "completed"
+        ? 100
+        : Math.min(100, ((completedEp + batchFrac) / totalEp) * 100);
+      $("epochLabel").textContent = `${ep} / ${totalEp} (${overallPct.toFixed(1)}%)`;
+      $("epochBar").style.width = `${overallPct.toFixed(1)}%`;
+
+      const batchPct = Math.min(100, batchFrac * 100);
+      $("batchLabel").textContent = `${batch} / ${totalBatch} (${batchPct.toFixed(0)}%)`;
+      $("batchBar").style.width = `${batchPct.toFixed(1)}%`;
+
+      // ETA calculation
+      const durations = history.map((h) => Number(h.epoch_seconds)).filter((v) => v > 0);
+      if (data.status === "completed") {
+        const totalMin = durations.reduce((a, b) => a + b, 0) / 60;
+        $("etaLabel").textContent = durations.length ? `ใช้เวลารวม ${(totalMin / 60).toFixed(2)} ชม.` : "เสร็จสมบูรณ์แล้ว";
+      } else if (durations.length > 0) {
+        const avgSec = durations.reduce((a, b) => a + b, 0) / durations.length;
+        const remEp = Math.max(0, totalEp - completedEp - batchFrac);
+        const remMin = Math.round((remEp * avgSec) / 60);
+        const h = Math.floor(remMin / 60);
+        const m = remMin % 60;
+        $("etaLabel").textContent = `เหลืออีกประมาณ ~${h > 0 ? h + " ชม. " : ""}${m} นาที`;
+      } else {
+        $("etaLabel").textContent = "กำลังคำนวณเวลาที่เหลือ (รอจบ Epoch 1)...";
+      }
+
+      $("liveTrainLossEl").textContent = `Train Loss: ${fmtNum(data.train_loss, 4)}`;
+      $("liveValLossEl").textContent = `Val Loss: ${fmtNum(data.val_loss, 4)}`;
+
+      // Metric Cards
+      $("bestMacroEl").textContent = data.best_macro_dice != null ? (Number(data.best_macro_dice) * 100).toFixed(2) + "%" : "—";
+      $("bestEpochEl").textContent = data.best_epoch ? `Best @ Epoch ${data.best_epoch}` : "รอจบ Epoch 1";
+
+      const latestEp = history.length ? history[history.length - 1] : null;
+      $("totalIchEl").textContent = latestEp && latestEp.total_ich_dice != null
+        ? (Number(latestEp.total_ich_dice) * 100).toFixed(2) + "%"
+        : "—";
+      $("volMaeEl").textContent = latestEp && latestEp.vol_mae != null
+        ? Number(latestEp.vol_mae).toFixed(2)
+        : "—";
+
+      // 5-Class Bars
+      $("classEpochTag").textContent = latestEp ? `Epoch ${latestEp.epoch}` : "รอจบ Epoch 1";
+      renderClassBars(latestEp ? latestEp.per_class_dice : null);
+
+      // Update Charts
+      const labels = history.map((h) => `E${h.epoch}`);
+      lossChart.data.labels = labels;
+      lossChart.data.datasets[0].data = history.map((h) => h.train_loss);
+      lossChart.data.datasets[1].data = history.map((h) => h.val_loss);
+      lossChart.update("none");
+
+      diceChart.data.labels = labels;
+      diceChart.data.datasets[0].data = history.map((h) => h.macro_dice);
+      diceChart.data.datasets[1].data = history.map((h) => h.total_ich_dice);
+      diceChart.update("none");
+    }
+
+    async function fetchLiveStatus() {
+      if (demoMode) return;
+      if (!apiUrl) {
+        $("setupBanner").classList.remove("hidden");
+        return;
+      }
+      $("setupBanner").classList.add("hidden");
+      $("refreshBtn").textContent = "⏳...";
+      try {
+        // Simple GET request with query params ONLY (no custom headers -> avoids CORS preflight on GAS)
+        const u = new URL(apiUrl);
+        u.searchParams.set("t", String(Date.now()));
+        if (selectedRun) u.searchParams.set("run", selectedRun);
+        if (accessKey) u.searchParams.set("key", accessKey);
+
+        const resp = await fetch(u.toString(), { method: "GET" });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const json = await resp.json();
+
+        if (json.ok === false) {
+          if (json.error === "transient_parse_retry" && lastData) {
+            return; // Keep previous display and retry next tick
+          }
+          throw new Error(json.message || json.error || "API returned error");
+        }
+        renderData(json);
+      } catch (err) {
+        const box = $("errorBanner");
+        box.textContent = `ดึงข้อมูลไม่สำเร็จ: ${err.message} (ตรวจลิงก์ Web App URL หรือสิทธิ์ 'Anyone' ใน Google Apps Script)`;
+        box.classList.remove("hidden");
+      } finally {
+        $("refreshBtn").textContent = "↻ รีเฟรช";
+        countdown = pollSec;
+      }
+    }
+
+    function startPolling() {
+      if (timerHandle) clearInterval(timerHandle);
+      countdown = pollSec;
+      timerHandle = setInterval(() => {
+        if (lastData && !demoMode) updateHeartbeat(lastData);
+        if (demoMode || !apiUrl) {
+          $("pollCountdown").textContent = demoMode ? "โหมดตัวอย่าง" : "ยังไม่ได้ตั้งค่า";
+          return;
+        }
+        countdown -= 1;
+        $("pollCountdown").textContent = `อัปเดตใน ${Math.max(0, countdown)}s`;
+        if (countdown <= 0) {
+          fetchLiveStatus();
+        }
+      }, 1000);
+    }
+
+    function openSettings() {
+      $("apiUrlInput").value = apiUrl;
+      $("accessKeyInput").value = accessKey;
+      $("pollSecInput").value = String(pollSec);
+      $("settingsModal").classList.remove("hidden");
+    }
+
+    function closeSettings() {
+      $("settingsModal").classList.add("hidden");
+    }
+
+    function loadDemoData() {
+      demoMode = true;
+      $("setupBanner").classList.add("hidden");
+      const now = Math.floor(Date.now() / 1000) - 25;
+      renderData({
+        run_name: "exp02_dlka_multiwindow_50ep (DEMO)",
+        status: "running",
+        epoch: 12,
+        total_epochs: 50,
+        batch: 250,
+        total_batches: 418,
+        train_loss: 0.3412,
+        val_loss: 0.3795,
+        best_macro_dice: 0.2714,
+        best_epoch: 11,
+        device: "Tesla T4",
+        input_mode: "multiwindow",
+        updated_at: now,
+        history: Array.from({ length: 11 }, (_, i) => ({
+          epoch: i + 1,
+          train_loss: +(0.68 - i * 0.031).toFixed(4),
+          val_loss: +(0.56 - i * 0.017).toFixed(4),
+          macro_dice: +(0.13 + i * 0.014).toFixed(4),
+          total_ich_dice: +(0.50 + i * 0.008).toFixed(4),
+          vol_mae: +(15.2 - i * 0.45).toFixed(2),
+          epoch_seconds: 440,
+          per_class_dice: { EDH: 0.12, IPH: 0.65, IVH: 0.31, SAH: 0.19, SDH: 0.24 },
+        })),
+      });
+    }
+
+    // Bind events
+    $("settingsBtn").addEventListener("click", openSettings);
+    $("openSettingsQuickBtn").addEventListener("click", openSettings);
+    $("closeModalBtn").addEventListener("click", closeSettings);
+    $("loadDemoBtn").addEventListener("click", loadDemoData);
+    $("refreshBtn").addEventListener("click", () => {
+      if (demoMode) {
+        demoMode = false;
+      }
+      fetchLiveStatus();
+    });
+    $("runSelector").addEventListener("change", (e) => {
+      selectedRun = e.target.value;
+      fetchLiveStatus();
+    });
+    $("saveSettingsBtn").addEventListener("click", () => {
+      const nextUrl = $("apiUrlInput").value.trim();
+      const nextKey = $("accessKeyInput").value.trim();
+      const nextPoll = Math.max(10, Number($("pollSecInput").value || 15));
+      apiUrl = nextUrl;
+      accessKey = nextKey;
+      pollSec = nextPoll;
+      demoMode = false;
+      selectedRun = "";
+      localStorage.setItem(STORAGE_URL, apiUrl);
+      localStorage.setItem(STORAGE_KEY, accessKey);
+      localStorage.setItem(STORAGE_POLL, String(pollSec));
+      closeSettings();
+      startPolling();
+      fetchLiveStatus();
+    });
+    $("clearSettingsBtn").addEventListener("click", () => {
+      localStorage.removeItem(STORAGE_URL);
+      localStorage.removeItem(STORAGE_KEY);
+      localStorage.removeItem(STORAGE_POLL);
+      apiUrl = "";
+      accessKey = "";
+      pollSec = 15;
+      demoMode = false;
+      closeSettings();
+      $("setupBanner").classList.remove("hidden");
+    });
+
+    // Boot
+    initCharts();
+    renderClassBars(null);
+    startPolling();
+    if (apiUrl) {
+      fetchLiveStatus();
+    } else {
+      $("setupBanner").classList.remove("hidden");
+    }
+  </script>
+</body>
+</html>
